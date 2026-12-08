@@ -4,14 +4,18 @@ import { db, fail } from '@/lib/supabase';
 export const dynamic = 'force-dynamic';
 
 export async function GET() {
-  const { data, error } = await db().auth.admin.listUsers({ page: 1, perPage: 200 });
-  if (error) return fail(error.message, 500);
-  const users = data.users.map(u => ({
-    ...toAuthUser(u),
-    created_at: u.created_at,
-    last_sign_in_at: u.last_sign_in_at ?? null,
-  }));
-  return Response.json(users, { headers: { 'Cache-Control': 'no-store' } });
+  try {
+    const { data, error } = await db().auth.admin.listUsers({ page: 1, perPage: 200 });
+    if (error) return fail(error.message, 500);
+    const users = data.users.map(u => ({
+      ...toAuthUser(u),
+      created_at: u.created_at,
+      last_sign_in_at: u.last_sign_in_at ?? null,
+    }));
+    return Response.json(users, { headers: { 'Cache-Control': 'no-store' } });
+  } catch (err) {
+    return fail((err as Error).message || 'Failed to load users', 500);
+  }
 }
 
 export async function POST(req: Request) {

@@ -5,11 +5,26 @@ export function deviceId() {
   if (!id) localStorage.setItem('cc-id', (id = crypto.randomUUID()));
   return id;
 }
-export async function api(url: string, init?: RequestInit) {
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function api<T = any>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, { cache: 'no-store', ...init });
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error);
-  return data;
+  const text = await res.text();
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let data: any = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      if (!res.ok) throw new Error(`${res.status} ${res.statusText || 'Error'}: ${text.slice(0, 140)}`);
+      throw new Error('Server returned a non-JSON response');
+    }
+  }
+  if (!res.ok) {
+    const msg = typeof data?.error === 'string' ? data.error : `${res.status} ${res.statusText || 'Request failed'}`;
+    throw new Error(msg);
+  }
+  if (data === null) throw new Error(`Empty response from server (${res.status})`);
+  return data as T;
 }
 export const send = (url: string, body: object, method = 'POST') =>
   api(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });

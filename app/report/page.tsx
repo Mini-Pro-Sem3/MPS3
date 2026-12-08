@@ -30,6 +30,26 @@ export default function Report() {
   const [pos, setPos] = useState<{ lat: number; lng: number }>();
   const reporterName = customName ?? user?.name ?? '';
 
+  async function shrinkPhoto(file: File): Promise<File> {
+    if (file.size <= 1024 * 1024) return file;
+    try {
+      const bmp = await createImageBitmap(file);
+      const scale = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(bmp.width * scale);
+      canvas.height = Math.round(bmp.height * scale);
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return file;
+      ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+      bmp.close();
+      const blob = await new Promise<Blob | null>(r => canvas.toBlob(r, 'image/jpeg', 0.82));
+      if (!blob || blob.size >= file.size) return file;
+      return new File([blob], file.name.replace(/\.\w+$/, '.jpg'), { type: 'image/jpeg' });
+    } catch {
+      return file;
+    }
+  }
+
   const locate = () => navigator.geolocation.getCurrentPosition(
     p => setPos({ lat: p.coords.latitude, lng: p.coords.longitude }),
     () => setMsg('Location unavailable. Type the address instead.'));
@@ -46,13 +66,30 @@ export default function Report() {
       return;
     }
     const el = e.currentTarget, form = new FormData(el);
-    form.set('category', chosenCategory);
-    form.set('reporter_name', cleanName);
-    form.set('reporter_id', user?.id ?? deviceId());
-    if (pos) { form.set('lat', String(pos.lat)); form.set('lng', String(pos.lng)); }
+    const rawFiles = form.getAll('photos').filter((f): f is File => f instanceof File && (f.size > 0 || f.name !== ''));
+    if (rawFiles.length > 4) {
+      setMsg('Up to 4 photos allowed.');
+      return;
+    }
+    form.delete('photos');
     setBusy(true);
     setMsg('');
     try {
+      let totalBytes = 0;
+      for (const f of rawFiles) {
+        const readyFile = await shrinkPhoto(f);
+        totalBytes += readyFile.size;
+        form.append('photos', readyFile);
+      }
+      if (totalBytes > 4 * 1024 * 1024) {
+        setMsg('Total photo size exceeds 4 MB. Please select fewer or smaller images.');
+        setBusy(false);
+        return;
+      }
+      form.set('category', chosenCategory);
+      form.set('reporter_name', cleanName);
+      form.set('reporter_id', user?.id ?? deviceId());
+      if (pos) { form.set('lat', String(pos.lat)); form.set('lng', String(pos.lng)); }
       const c = await api('/api/complaints', { method: 'POST', body: form });
       setMsg(`Report submitted. Your complaint ID is ${c.id}.`);
       el.reset();
